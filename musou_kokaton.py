@@ -122,10 +122,11 @@ class Bomb(pg.sprite.Sprite):
         self.image.set_colorkey((0, 0, 0))
         self.rect = self.image.get_rect()
         # 爆弾を投下するemyから見た攻撃対象のbirdの方向を計算
-        self.vx, self.vy = calc_orientation(emy.rect, bird.rect)  
+        self.vx, self.vy = calc_orientation(emy.rect, bird.rect)
         self.rect.centerx = emy.rect.centerx
         self.rect.centery = emy.rect.centery+emy.rect.height//2
         self.speed = 6
+        self.state = "active"  # 追加機能3：爆弾の初期状態
 
     def update(self):
         """
@@ -200,7 +201,7 @@ class Enemy(pg.sprite.Sprite):
     敵機に関するクラス
     """
     imgs = [pg.image.load(f"fig/alien{i}.png") for i in range(1, 4)]
-    
+
     def __init__(self):
         super().__init__()
         self.image = pg.transform.rotozoom(random.choice(__class__.imgs), 0, 0.8)
@@ -242,11 +243,60 @@ class Score:
         screen.blit(self.image, self.rect)
 
 
+# 追加機能3：電磁パルス（EMP）
+class EMP:
+    """
+    電磁パルス発動時に存在する敵機と爆弾を無効化するクラス
+    """
+    COST = 20  # 電磁パルスの消費スコア
+
+    def __init__(
+        self,
+        emys: pg.sprite.Group,
+        bombs: pg.sprite.Group,
+        screen: pg.Surface,
+    ) -> None:
+        """
+        敵機の爆弾投下を停止し、爆弾を無効化する
+        引数1 emys：敵機のグループ
+        引数2 bombs：爆弾のグループ
+        引数3 screen：画面Surface
+        """
+        # 敵機の無効化
+        for emy in emys:
+            if emy.interval != math.inf:
+                emy.interval = math.inf  # 爆弾投下間隔を無限大にする
+                emy.image = pg.transform.laplacian(emy.image)
+
+        # 爆弾の無効化
+        for bomb in bombs:
+            if bomb.state == "active":
+                bomb.speed /= 2  # 爆弾の速度を半分にする
+                bomb.state = "inactive"  # 爆弾を無効状態にする
+
+        # 半透明の黄色い画面を作成する
+        self.image = pg.Surface(screen.get_size())
+        self.image.fill((255, 255, 0))
+        self.image.set_alpha(128)
+
+        # 現在時刻から0.05秒後を表示終了時刻にする
+        self.end_time = pg.time.get_ticks() + 50
+
+    def draw(self, screen: pg.Surface) -> None:
+        """
+        画面全体に半透明の黄色い矩形を0.05秒間表示する
+        引数 screen：画面Surface
+        """
+        if pg.time.get_ticks() < self.end_time:
+            screen.blit(self.image, (0, 0))
+
+
 def main():
     pg.display.set_caption("真！こうかとん無双")
     screen = pg.display.set_mode((WIDTH, HEIGHT))
     bg_img = pg.image.load(f"fig/pg_bg.jpg")
     score = Score()
+    emp = None  # 追加機能3：電磁パルスの初期状態
 
     bird = Bird(3, (900, 400))
     bombs = pg.sprite.Group()
@@ -263,6 +313,13 @@ def main():
                 return 0
             if event.type == pg.KEYDOWN and event.key == pg.K_SPACE:
                 beams.add(Beam(bird))
+
+            # 追加機能3：Eキーで電磁パルスを発動する
+            if event.type == pg.KEYDOWN and event.key == pg.K_e:
+                if score.value > EMP.COST:
+                    emp = EMP(emys, bombs, screen)
+                    score.value -= EMP.COST  # スコアを20点消費する
+
         screen.blit(bg_img, [0, 0])
 
         if tmr%200 == 0:  # 200フレームに1回，敵機を出現させる
@@ -279,10 +336,18 @@ def main():
             bird.change_img(6, screen)  # こうかとん喜びエフェクト
 
         for bomb in pg.sprite.groupcollide(bombs, beams, True, True).keys():  # ビームと衝突した爆弾リスト
+            # 追加機能3：無効化された爆弾は爆発せずに消滅する
+            if bomb.state == "inactive":
+                continue
+
             exps.add(Explosion(bomb, 50))  # 爆発エフェクト
             score.value += 1  # 1点アップ
 
         for bomb in pg.sprite.spritecollide(bird, bombs, True):  # こうかとんと衝突した爆弾リスト
+            # 追加機能3：無効化された爆弾に当たってもゲームオーバーにならない
+            if bomb.state == "inactive":
+                continue
+
             bird.change_img(8, screen)  # こうかとん悲しみエフェクト
             score.update(screen)
             pg.display.update()
@@ -299,6 +364,11 @@ def main():
         exps.update()
         exps.draw(screen)
         score.update(screen)
+
+        # 追加機能3：電磁パルスの発動演出を描画する
+        if emp is not None:
+            emp.draw(screen)
+
         pg.display.update()
         tmr += 1
         clock.tick(50)
