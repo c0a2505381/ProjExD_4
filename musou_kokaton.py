@@ -268,6 +268,27 @@ class Score:
         self.image = self.font.render(f"Score: {self.value}", 0, self.color)
         screen.blit(self.image, self.rect)
 
+class Life:
+    """
+    残機数（ライフ）を表示するクラス
+    """
+    def __init__(self, num: int = 3):
+        self.num = num
+        self.image = pg.Surface((40, 40), pg.SRCALPHA)
+        points = [
+            (
+                16 * math.sin(t / 100) ** 3 + 20,
+                -(13 * math.cos(t / 100) - 5 * math.cos(2 * t / 100) - 2 * math.cos(3 * t / 100) - math.cos(4 * t / 100)) + 20,
+            )
+            for t in range(0, 628)
+        ]
+        pg.draw.polygon(self.image, (255, 0, 0), points)
+
+    def update(self, screen: pg.Surface):
+        for i in range(self.num):
+            rect = self.image.get_rect()
+            rect.center = (WIDTH - 50 - i * 50, HEIGHT - 50)
+            screen.blit(self.image, rect)
 
 # 追加機能3：電磁パルス（EMP）
 class EMP:
@@ -323,6 +344,8 @@ def main():
     bg_img = pg.image.load(f"fig/pg_bg.jpg")
     score = Score()
     emp = None  # 追加機能3：電磁パルスの初期状態
+
+    life = Life(3)
 
     bird = Bird(3, (900, 400))
     bombs = pg.sprite.Group()
@@ -390,15 +413,14 @@ def main():
             score.value += 1  # 1点アップ
 
         for bomb in pg.sprite.spritecollide(bird, bombs, True):  # こうかとんと衝突した爆弾リスト
-            # 追加機能3：無効化された爆弾に当たってもゲームオーバーにならない
-            if bomb.state == "inactive":
-                continue
-
-            bird.change_img(8, screen)  # こうかとん悲しみエフェクト
-            score.update(screen)
-            pg.display.update()
-            time.sleep(2)
-            return
+            life.num -= 1  # ← 残機を1減らす
+            if life.num <= 0:  # ← 残機が0以下になったらゲームオーバー
+                bird.change_img(8, screen)  # こうかとん悲しみエフェクト
+                score.update(screen)
+                life.update(screen)
+                pg.display.update()
+                time.sleep(2)
+                return
 
         bird.update(key_lst, screen)
         beams.update()
@@ -418,6 +440,7 @@ def main():
         if emp is not None:
             emp.draw(screen)
 
+        life.update(screen)
         pg.display.update()
         tmr += 1
         clock.tick(50)
